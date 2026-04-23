@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Luci"/>
+<title>Luci</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:#fff;font-family:Georgia,serif;color:#0a0a0a;overscroll-behavior:none}
+  #app{max-width:430px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .screen{flex:1;display:flex;flex-direction:column;padding:1.5rem 1.5rem 2.5rem;animation:fadeIn 0.2s ease}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  h1{font-size:34px;font-weight:400;letter-spacing:6px;text-transform:uppercase;font-style:italic}
+  h2{font-size:22px;font-weight:400;letter-spacing:3px;text-transform:uppercase;font-style:italic}
+  .label{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#888}
+  .divider{width:100%;height:0.5px;background:#e0e0e0;margin:1.5rem 0}
+  .card-frame{width:130px;height:210px;border-radius:12px;border:0.5px solid #e0e0e0;background:#fafafa;display:flex;align-items:center;justify-content:center;margin:0 auto 2rem;overflow:hidden}
+  .card-frame img{width:100%;height:100%;object-fit:cover}
+  button{font-family:Georgia,serif;cursor:pointer}
+  .btn-primary{width:100%;background:#0a0a0a;border:none;border-radius:16px;padding:16px;color:#fff;font-size:12px;letter-spacing:4px;text-transform:uppercase;margin-top:1.5rem}
+  .btn-outline{flex:1;background:none;border:0.5px solid #e0e0e0;border-radius:16px;padding:13px 8px;color:#888;font-size:12px;letter-spacing:2px;text-transform:uppercase}
+  .btn-back{background:none;border:none;color:#888;font-size:13px;letter-spacing:1px;padding:0;margin-bottom:1.5rem;text-align:left}
+  .spread-list{border:0.5px solid #e0e0e0;border-radius:16px;overflow:hidden;margin-bottom:12px}
+  .spread-item{background:#fff;border:none;border-top:0.5px solid #e0e0e0;padding:16px 20px;width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;font-family:Georgia,serif}
+  .spread-item:first-child{border-top:none}
+  .spread-name{font-size:15px;letter-spacing:0.5px;color:#0a0a0a}
+  .spread-desc{font-size:12px;color:#888;margin-top:2px;letter-spacing:0.5px}
+  textarea{width:100%;background:#fafafa;border:0.5px solid #e0e0e0;border-radius:12px;padding:14px 16px;color:#0a0a0a;font-size:14px;font-family:Georgia,serif;resize:none;height:90px;outline:none;line-height:1.6}
+  .reading-text{line-height:1.9;font-size:15px;letter-spacing:0.2px}
+  .reading-text p{margin-bottom:1.2rem}
+  .thumb-row{display:flex;gap:8px;justify-content:center;margin-bottom:2rem;flex-wrap:wrap}
+  .thumb{text-align:center}
+  .thumb img{width:58px;height:88px;object-fit:cover;border-radius:8px;border:0.5px solid #e0e0e0}
+  .thumb-label{font-size:10px;color:#888;letter-spacing:1px;margin-top:4px;text-transform:uppercase}
+  .saved-item{border-bottom:0.5px solid #e0e0e0;padding-bottom:1.25rem;margin-bottom:1.25rem}
+  .btn-row{display:flex;gap:10px;margin-top:1.5rem}
+  .star-svg{display:block;margin:0 auto 20px}
+  #loading{text-align:center;padding:2rem 0;color:#888;font-size:13px;letter-spacing:2px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const SPREADS=[
+  {id:"single",name:"Single Card",desc:"One card, one truth",cards:["Present"]},
+  {id:"three",name:"Three Card",desc:"Past · Present · Future",cards:["Past","Present","Future"]},
+  {id:"celtic",name:"Celtic Cross",desc:"A deeper inquiry",cards:["Self","Challenge","Foundation","Past","Crown","Future"]},
+];
+
+let state={
+  screen:"home",spread:null,currentCard:0,
+  cardImages:[],reading:"",loading:false,question:"",
+  saved:JSON.parse(localStorage.getItem("luci_readings")||"[]"),
+  copied:false,saveMsg:""
+};
+
+function setState(patch){
+  Object.assign(state,typeof patch==="function"?patch(state):patch);
+  render();
+}
+
+function starSVG(){
+  return `<svg class="star-svg" width="20" height="20" viewBox="0 0 24 24"><path d="M12 0 L13.5 10.5 L24 12 L13.5 13.5 L12 24 L10.5 13.5 L0 12 L10.5 10.5 Z" fill="#0a0a0a"/></svg>`;
+}
+
+function reset(){
+  setState({screen:"home",spread:null,currentCard:0,cardImages:[],reading:"",question:"",copied:false,saveMsg:""});
+}
+
+function saveReading(){
+  const entry={
+    id:Date.now(),
+    date:new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}),
+    spread:state.spread.name,question:state.question||"",reading:state.reading,cards:state.spread.cards
+  };
+  const updated=[entry,...state.saved].slice(0,20);
+  localStorage.setItem("luci_readings",JSON.stringify(updated));
+  setState({saved:updated,saveMsg:"Saved"});
+  setTimeout(()=>setState({saveMsg:""}),2000);
+}
+
+function copyReading(){
+  const text=`${state.spread.name} Reading — ${new Date().toLocaleDateString("en-GB")}\n${state.question?"Question: "+state.question+"\n":""}\n${state.reading}`;
+  navigator.clipboard.writeText(text).then(()=>{
+    setState({copied:true});
+    setTimeout(()=>setState({copied:false}),2000);
+  });
+}
+
+function deleteReading(id){
+  const updated=state.saved.filter(r=>r.id!==id);
+  localStorage.setItem("luci_readings",JSON.stringify(updated));
+  setState({saved:updated});
+}
+
+function handlePhoto(e){
+  const file=e.target.files[0];
+  if(!file)return;
+  const reader=new FileReader();
+  reader.onload=(ev)=>{
+    const imgs=[...state.cardImages,ev.target.result];
+    if(imgs.length<state.spread.cards.length){
+      setState({cardImages:imgs,currentCard:imgs.length});
+    } else {
+      setState({cardImages:imgs,screen:"reading",loading:true});
+      generateReading(imgs);
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+async function generateReading(imgs){
+  try{
+    const cardMsgs=imgs.map(img=>({type:"image",source:{type:"base64",media_type:"image/jpeg",data:img.split(",")[1]}}));
+    const prompt=`You are a direct, clear tarot reader. The querent has drawn ${state.spread.cards.length} card(s) for a ${state.spread.name} spread.\n${state.question?`Their question: "${state.question}"\n`:""}Card positions: ${state.spread.cards.join(", ")}.\nIdentify each card and give a concise, grounded reading. Plain prose only — no bullet points, no headers, no markdown, no asterisks. 2 short paragraphs max.`;
+    const res=await fetch("https://api.anthropic.com/v1/messages",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:1000,messages:[{role:"user",content:[...cardMsgs,{type:"text",text:prompt}]}]})
+    });
+    const data=await res.json();
+    setState({reading:data.content?.map(b=>b.text||"").join("")||"The cards are quiet. Try again.",loading:false});
+  } catch {
+    setState({reading:"Something interrupted the reading. Please try again.",loading:false});
+  }
+}
+
+function renderHome(){
+  return `
+    <div class="screen" style="justify-content:space-between">
+      <div style="text-align:center;margin-top:2.5rem">
+        ${starSVG()}
+        <div class="label" style="margin-bottom:12px">Tarot</div>
+        <h1>Luci</h1>
+        <div style="width:32px;height:0.5px;background:#e0e0e0;margin:16px auto 0"></div>
+      </div>
+      <div>
+        <div class="label" style="text-align:center;margin-bottom:1rem">Choose a spread</div>
+        <div class="spread-list">
+          ${SPREADS.map(s=>`
+            <button class="spread-item" onclick="setState({spread:${JSON.stringify(s).replace(/"/g,"&quot;")},screen:'question'})">
+              <div><div class="spread-name">${s.name}</div><div class="spread-desc">${s.desc}</div></div>
+              <span style="color:#888;font-size:18px">›</span>
+            </button>`).join("")}
+        </div>
+        ${state.saved.length>0?`<button class="btn-outline" style="width:100%;margin-top:0" onclick="setState({screen:'saved'})">Saved Readings (${state.saved.length})</button>`:""}
+      </div>
+    </div>`;
+}
+
+function renderQuestion(){
+  return `
+    <div class="screen">
+      <button class="btn-back" onclick="reset()">← back</button>
+      <div style="flex:1;display:flex;flex-direction:column;justify-content:center">
+        <div class="label" style="text-align:center;margin-bottom:6px">Spread</div>
+        <h2 style="text-align:center;margin-bottom:6px">${state.spread.name}</h2>
+        <div class="label" style="text-align:center;margin-bottom:2.5rem">${state.spread.cards.join(" · ")}</div>
+        <div class="divider" style="margin:0 0 2.5rem"></div>
+        <div class="label" style="text-align:center;margin-bottom:1rem;letter-spacing:0.5px;font-size:13px;text-transform:none">What do you seek guidance on?</div>
+        <textarea id="q" placeholder="Optional — leave blank to draw openly">${state.question}</textarea>
+      </div>
+      <button class="btn-primary" onclick="setState({question:document.getElementById('q').value,screen:'pull'})">Begin</button>
+    </div>`;
+}
+
+function renderPull(){
+  const img=state.cardImages[state.currentCard];
+  return `
+    <div class="screen" style="align-items:center">
+      <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:2rem">
+        <button class="btn-back" style="margin:0" onclick="reset()">← back</button>
+        <span class="label">${state.currentCard+1} / ${state.spread.cards.length}</span>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%">
+        <div class="label" style="margin-bottom:6px">Position</div>
+        <h2 style="margin-bottom:2rem;text-align:center">${state.spread.cards[state.currentCard]}</h2>
+        <div class="card-frame">
+          ${img?`<img src="${img}" alt="card"/>`:`<div style="text-align:center"><div style="font-size:22px;color:#e0e0e0">✦</div><div class="label" style="margin-top:8px">card ${state.currentCard+1}</div></div>`}
+        </div>
+        <p style="font-size:13px;color:#888;text-align:center;line-height:1.9;margin-bottom:2rem">Shuffle with intention.<br/>Draw your card and photograph it.</p>
+        <input type="file" accept="image/*" capture="environment" id="fileinput" style="display:none" onchange="handlePhoto(event)"/>
+        <button class="btn-primary" style="margin-top:0;width:100%" onclick="document.getElementById('fileinput').click()">Photograph Card</button>
+        ${state.cardImages.length>0?`<div style="display:flex;gap:8px;margin-top:1.5rem">${state.cardImages.map(i=>`<img src="${i}" style="width:32px;height:48px;object-fit:cover;border-radius:4px;border:0.5px solid #e0e0e0"/>`).join("")}</div>`:""}
+      </div>
+    </div>`;
+}
+
+function renderReading(){
+  if(state.loading) return `<div class="screen" style="align-items:center;justify-content:center"><div id="loading">Reading the cards…</div></div>`;
+  const paras=state.reading.replace(/\*+/g,"").split("\n").filter(p=>p.trim()).map(p=>`<p>${p}</p>`).join("");
+  return `
+    <div class="screen" style="overflow-y:auto">
+      <div class="label" style="text-align:center;margin-bottom:1.5rem">Your Reading</div>
+      <div class="thumb-row">
+        ${state.cardImages.map((img,i)=>`<div class="thumb"><img src="${img}" alt=""/><div class="thumb-label">${state.spread.cards[i]}</div></div>`).join("")}
+      </div>
+      <div class="divider" style="margin:0 0 1.5rem"></div>
+      <div class="reading-text">${paras}</div>
+      <div class="divider" style="margin:0.5rem 0 0"></div>
+      <div class="btn-row">
+        <button class="btn-outline" onclick="saveReading()">${state.saveMsg||"Save"}</button>
+        <button class="btn-outline" onclick="copyReading()">${state.copied?"Copied":"Share"}</button>
+      </div>
+      <button class="btn-outline" style="width:100%;margin-top:10px" onclick="reset()">New Reading</button>
+    </div>`;
+}
+
+function renderSaved(){
+  return `
+    <div class="screen" style="overflow-y:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2rem">
+        <button class="btn-back" style="margin:0" onclick="setState({screen:'home'})">← back</button>
+        <div class="label">Saved Readings</div>
+        <div style="width:40px"></div>
+      </div>
+      ${state.saved.length===0?`<div style="flex:1;display:flex;align-items:center;justify-content:center"><p class="label">No saved readings yet.</p></div>`
+      :state.saved.map(r=>`
+        <div class="saved-item">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">
+            <div><div style="font-size:13px;font-style:italic;margin-bottom:2px">${r.spread}</div><div class="label">${r.date}</div></div>
+            <button onclick="deleteReading(${r.id})" style="background:none;border:none;color:#888;font-size:18px;line-height:1;cursor:pointer">×</button>
+          </div>
+          ${r.question?`<p style="font-size:12px;color:#888;margin-bottom:6px;font-style:italic">"${r.question}"</p>`:""}
+          <p style="font-size:13px;line-height:1.8">${r.reading.replace(/\*+/g,"").slice(0,180)}${r.reading.length>180?"…":""}</p>
+        </div>`).join("")}
+    </div>`;
+}
+
+function render(){
+  const screens={home:renderHome,question:renderQuestion,pull:renderPull,reading:renderReading,saved:renderSaved};
+  document.getElementById("app").innerHTML=(screens[state.screen]||renderHome)();
+}
+
+render();
+</script>
+</body>
+</html>
